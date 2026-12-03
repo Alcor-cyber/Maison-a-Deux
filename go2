@@ -1,0 +1,39 @@
+#!/bin/bash
+# Installe l'accès de Claude (fonction claudeApi) avec gcloud, sans connexion Firebase à part.
+# Lancement dans Google Cloud Shell : cd ~/maison-a-deux && git pull && bash go2
+P=foyer-a-deux; R=europe-west1
+say(){ printf '\n\033[1;32m== %s\033[0m\n' "$1"; }
+oops(){ printf '\n\033[1;31m!! %s\033[0m\n' "$1"; exit 1; }
+# the whole script is read first, then runs with the keyboard as input
+main(){
+  cd ~/maison-a-deux/firebase || oops "Dossier introuvable : relancez d'abord la commande git clone"
+  gcloud config set project $P >/dev/null 2>&1 || oops "Projet $P introuvable avec ce compte Google"
+  say "1/5 Activation des services Google (1 à 2 minutes)"
+  gcloud services enable cloudfunctions.googleapis.com cloudbuild.googleapis.com run.googleapis.com artifactregistry.googleapis.com secretmanager.googleapis.com firestore.googleapis.com logging.googleapis.com || oops "Activation impossible (le forfait Blaze est-il bien actif ?)"
+  PN=$(gcloud projects describe $P --format='value(projectNumber)'); SA="$PN-compute@developer.gserviceaccount.com"
+  say "2/5 Votre clé secrète pour Claude"
+  echo "Tapez la clé notée sur papier : au moins 20 caractères, sans espace."
+  while :; do
+    printf 'Clé : '; read -r KEY
+    [ ${#KEY} -ge 20 ] && [[ "$KEY" != *" "* ]] && break
+    echo "Trop courte ou avec un espace, recommencez."
+  done
+  if gcloud secrets describe CLAUDE_KEY >/dev/null 2>&1; then printf %s "$KEY" | gcloud secrets versions add CLAUDE_KEY --data-file=- >/dev/null || oops "Enregistrement de la clé impossible"
+  else printf %s "$KEY" | gcloud secrets create CLAUDE_KEY --replication-policy=automatic --data-file=- >/dev/null || oops "Enregistrement de la clé impossible"; fi
+  echo "Clé enregistrée."
+  say "3/5 Autorisations"
+  for role in roles/datastore.user roles/cloudbuild.builds.builder roles/logging.logWriter roles/artifactregistry.writer; do
+    gcloud projects add-iam-policy-binding $P --member="serviceAccount:$SA" --role=$role --condition=None >/dev/null 2>&1
+  done
+  gcloud secrets add-iam-policy-binding CLAUDE_KEY --member="serviceAccount:$SA" --role=roles/secretmanager.secretAccessor >/dev/null || oops "Autorisation de la clé impossible"
+  echo "OK."
+  say "4/5 Installation de l'accès (3 à 6 minutes, ne quittez pas Safari)"
+  cd functions || exit 1
+  dep(){ gcloud functions deploy claudeApi --gen2 --region=$R --runtime=nodejs20 --source=. --entry-point=claudeApi \
+    --trigger-http --allow-unauthenticated --max-instances=2 --memory=256Mi --timeout=60s \
+    --set-secrets=CLAUDE_KEY=CLAUDE_KEY:latest --set-env-vars='^;^GCLOUD_PROJECT=foyer-a-deux;FIREBASE_CONFIG={"projectId":"foyer-a-deux"}' --quiet; }
+  if ! dep; then echo "Premier essai raté (souvent le temps que Google active ses services). Nouvel essai dans 90 secondes…"; sleep 90; dep || oops "L'installation a échoué : envoyez une capture d'écran à Claude"; fi
+  say "5/5 Terminé !"
+  echo "Dites à Claude : « c'est installé ». Il vous demandera la même clé dans une fenêtre sécurisée."
+}
+main < /dev/tty; exit $?
