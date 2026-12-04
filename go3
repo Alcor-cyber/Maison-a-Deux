@@ -1,0 +1,31 @@
+#!/bin/bash
+# Installe les notifications (fonction notifyPartner) avec gcloud, depuis Google Cloud Shell :
+#   cd ~/maison-a-deux && git pull && bash go3
+P=foyer-a-deux; R=europe-west1
+say(){ printf '\n\033[1;32m== %s\033[0m\n' "$1"; }
+oops(){ printf '\n\033[1;31m!! %s\033[0m\n' "$1"; exit 1; }
+main(){
+  cd ~/maison-a-deux/firebase/functions || oops "Dossier introuvable : tapez d'abord  cd ~  puis  git clone https://github.com/alcor-cyber/maison-a-deux"
+  gcloud config set project $P >/dev/null 2>&1 || oops "Projet $P introuvable avec ce compte Google"
+  say "1/3 Activation des services Google (1 à 2 minutes)"
+  gcloud services enable eventarc.googleapis.com pubsub.googleapis.com fcm.googleapis.com firestore.googleapis.com cloudfunctions.googleapis.com cloudbuild.googleapis.com run.googleapis.com || oops "Activation impossible : envoyez une capture d'écran à Claude"
+  LOC=$(gcloud firestore databases describe --database='(default)' --format='value(locationId)' 2>/dev/null)
+  [ -n "$LOC" ] || oops "Base Firestore introuvable : envoyez une capture d'écran à Claude"
+  echo "Base Firestore : $LOC"
+  PN=$(gcloud projects describe $P --format='value(projectNumber)'); SA="$PN-compute@developer.gserviceaccount.com"
+  say "2/3 Autorisations"
+  for role in roles/eventarc.eventReceiver roles/run.invoker roles/datastore.user roles/firebasecloudmessaging.admin; do
+    gcloud projects add-iam-policy-binding $P --member="serviceAccount:$SA" --role=$role --condition=None >/dev/null 2>&1
+  done
+  echo "OK."
+  say "3/3 Installation des notifications (3 à 6 minutes, ne quittez pas Safari)"
+  dep(){ gcloud functions deploy notifyPartner --gen2 --region=$R --runtime=nodejs22 --source=. --entry-point=notifyPartner \
+    --trigger-location="$LOC" --trigger-event-filters=type=google.cloud.firestore.document.v1.created \
+    --trigger-event-filters=database='(default)' --trigger-event-filters-path-pattern=document='activity/{id}' \
+    --max-instances=2 --memory=256Mi --timeout=60s \
+    --set-env-vars='^;^GCLOUD_PROJECT=foyer-a-deux;FIREBASE_CONFIG={"projectId":"foyer-a-deux"}' --quiet; }
+  if ! dep; then echo "Premier essai raté (souvent le temps que Google active ses services). Nouvel essai dans 2 minutes…"; sleep 120; dep || oops "L'installation a échoué : envoyez une capture d'écran à Claude"; fi
+  say "Terminé !"
+  echo "Dites à Claude : « c'est installé »."
+}
+main < /dev/tty; exit $?
