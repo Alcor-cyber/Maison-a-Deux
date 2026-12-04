@@ -12,15 +12,19 @@ main(){
   gcloud services enable cloudfunctions.googleapis.com cloudbuild.googleapis.com run.googleapis.com artifactregistry.googleapis.com secretmanager.googleapis.com firestore.googleapis.com logging.googleapis.com || oops "Activation impossible (le forfait Blaze est-il bien actif ?)"
   PN=$(gcloud projects describe $P --format='value(projectNumber)'); SA="$PN-compute@developer.gserviceaccount.com"
   say "2/5 Votre clé secrète pour Claude"
+  HAVE=0; gcloud secrets describe CLAUDE_KEY >/dev/null 2>&1 && HAVE=1
   echo "Tapez la clé notée sur papier : au moins 20 caractères, sans espace."
+  [ $HAVE = 1 ] && echo "(Une clé est déjà enregistrée : appuyez juste sur Entrée pour la garder.)"
   while :; do
     printf 'Clé : '; read -r KEY
+    [ -z "$KEY" ] && [ $HAVE = 1 ] && break
     [ ${#KEY} -ge 20 ] && [[ "$KEY" != *" "* ]] && break
     echo "Trop courte ou avec un espace, recommencez."
   done
-  if gcloud secrets describe CLAUDE_KEY >/dev/null 2>&1; then printf %s "$KEY" | gcloud secrets versions add CLAUDE_KEY --data-file=- >/dev/null || oops "Enregistrement de la clé impossible"
+  if [ -z "$KEY" ]; then echo "Clé gardée."
+  elif [ $HAVE = 1 ]; then printf %s "$KEY" | gcloud secrets versions add CLAUDE_KEY --data-file=- >/dev/null || oops "Enregistrement de la clé impossible"
   else printf %s "$KEY" | gcloud secrets create CLAUDE_KEY --replication-policy=automatic --data-file=- >/dev/null || oops "Enregistrement de la clé impossible"; fi
-  echo "Clé enregistrée."
+  [ -n "$KEY" ] && echo "Clé enregistrée."
   say "3/5 Autorisations"
   for role in roles/datastore.user roles/cloudbuild.builds.builder roles/logging.logWriter roles/artifactregistry.writer; do
     gcloud projects add-iam-policy-binding $P --member="serviceAccount:$SA" --role=$role --condition=None >/dev/null 2>&1
@@ -29,7 +33,7 @@ main(){
   echo "OK."
   say "4/5 Installation de l'accès (3 à 6 minutes, ne quittez pas Safari)"
   cd functions || exit 1
-  dep(){ gcloud functions deploy claudeApi --gen2 --region=$R --runtime=nodejs20 --source=. --entry-point=claudeApi \
+  dep(){ gcloud functions deploy claudeApi --gen2 --region=$R --runtime=nodejs22 --source=. --entry-point=claudeApi \
     --trigger-http --allow-unauthenticated --max-instances=2 --memory=256Mi --timeout=60s \
     --set-secrets=CLAUDE_KEY=CLAUDE_KEY:latest --set-env-vars='^;^GCLOUD_PROJECT=foyer-a-deux;FIREBASE_CONFIG={"projectId":"foyer-a-deux"}' --quiet; }
   if ! dep; then echo "Premier essai raté (souvent le temps que Google active ses services). Nouvel essai dans 90 secondes…"; sleep 90; dep || oops "L'installation a échoué : envoyez une capture d'écran à Claude"; fi
