@@ -14,9 +14,14 @@ const SITE = 'https://alcor-cyber.github.io/Maison-a-Deux/';
 const DEAD = ['messaging/registration-token-not-registered', 'messaging/invalid-registration-token', 'messaging/invalid-argument'];
 
 exports.notifyPartner = onDocumentCreated({ document: 'activity/{id}', region: 'europe-west1' }, async event => {
-  const a = event.data && event.data.data();
-  if (!a || !a.by) { logger.warn('notif: activité vide ou sans auteur', { hasData:!!event.data }); return; }
   const db = getFirestore();
+  let a = null;
+  try { a = event.data && event.data.data && event.data.data(); } catch (e) { a = null; }
+  if (!a) { // installation par gcloud : le contenu de l'évènement n'est pas décodé, on relit le document
+    const id = (event.params && event.params.id) || String(event.document || event.subject || '').split('/').pop();
+    if (id) { const d = await db.collection('activity').doc(id).get(); a = d.exists ? d.data() : null; }
+  }
+  if (!a || !a.by) { logger.warn('notif: activité vide ou sans auteur', { doc:String(event.document || event.subject || '') }); return; }
   const [tokSnap, prefSnap] = await Promise.all([db.collection('pushTokens').get(), db.collection('prefs').get()]);
   const tokens = tokSnap.docs.map(d => ({ id: d.id, email: d.data().email }));
   const prefs = Object.fromEntries(prefSnap.docs.map(d => [d.id, d.data()]));
