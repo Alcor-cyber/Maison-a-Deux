@@ -7,6 +7,7 @@ const { initializeApp } = require('firebase-admin/app');
 const { getFirestore } = require('firebase-admin/firestore');
 const { getMessaging } = require('firebase-admin/messaging');
 const { recipients } = require('./recipients');
+const { logger } = require('firebase-functions');
 
 initializeApp();
 const SITE = 'https://alcor-cyber.github.io/Maison-a-Deux/';
@@ -14,12 +15,13 @@ const DEAD = ['messaging/registration-token-not-registered', 'messaging/invalid-
 
 exports.notifyPartner = onDocumentCreated({ document: 'activity/{id}', region: 'europe-west1' }, async event => {
   const a = event.data && event.data.data();
-  if (!a || !a.by) return;
+  if (!a || !a.by) { logger.warn('notif: activité vide ou sans auteur', { hasData:!!event.data }); return; }
   const db = getFirestore();
   const [tokSnap, prefSnap] = await Promise.all([db.collection('pushTokens').get(), db.collection('prefs').get()]);
   const tokens = tokSnap.docs.map(d => ({ id: d.id, email: d.data().email }));
   const prefs = Object.fromEntries(prefSnap.docs.map(d => [d.id, d.data()]));
   const to = recipients(a, tokens, prefs);
+  logger.warn(`notif: ${a.type} par ${a.by === 'claude' ? 'claude' : 'un partenaire'} : ${tokens.length} appareil(s) enregistré(s), ${to.length} à prévenir`);
   if (!to.length) return;
   const res = await getMessaging().sendEachForMulticast({
     tokens: to,
@@ -29,6 +31,7 @@ exports.notifyPartner = onDocumentCreated({ document: 'activity/{id}', region: '
       fcmOptions: { link: SITE + (a.route ? '#' + a.route : '') },
     },
   });
+  logger.warn(`notif: ${res.successCount} envoyée(s), ${res.failureCount} échec(s)`, { errors:res.responses.filter(r => !r.success).map(r => r.error && (r.error.code + ' ' + r.error.message)) });
   // ménage : un appareil désinstallé ou une autorisation retirée rend son jeton invalide
   await Promise.all(res.responses.map((r, i) => (!r.success && r.error && DEAD.includes(r.error.code))
     ? db.collection('pushTokens').doc(to[i]).delete() : null));
