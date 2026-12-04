@@ -6,8 +6,8 @@ echo "== Déclencheur"
 gcloud eventarc triggers list --location=eur3 --format='table(name.basename(),destination.cloudRun.service,eventFilters)' 2>&1 | tail -n 5
 echo; echo "== Appels de la fonction (dernière heure)"
 gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="notifypartner" AND (httpRequest.status>0 OR severity>=WARNING)' \
-  --freshness=2h --limit=8 --format='value(timestamp.date("%H:%M:%S"),httpRequest.status,severity,textPayload.slice(0,160),jsonPayload.message.slice(0,160))' 2>&1
+  --freshness=2h --limit=8 --format='value(timestamp.date("%H:%M:%S"),httpRequest.status,severity,textPayload,jsonPayload.message)' 2>&1
 echo; echo "== Erreurs de livraison (Eventarc / PubSub)"
 gcloud logging read 'severity>=WARNING AND (resource.type="eventarc.googleapis.com/Trigger" OR resource.type="pubsub_subscription")' \
-  --freshness=2h --limit=5 --format='value(timestamp.date("%H:%M:%S"),textPayload.slice(0,200),jsonPayload.message.slice(0,200))' 2>&1
+  --freshness=2h --limit=5 --format='value(timestamp.date("%H:%M:%S"),textPayload,jsonPayload.message)' 2>&1
 echo; echo "== Fin du diagnostic : envoyez une capture à Claude"
