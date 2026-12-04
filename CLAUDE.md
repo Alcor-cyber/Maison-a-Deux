@@ -46,3 +46,8 @@ Formats observés :
 Source : `/home/user/foyer/index.html` dans les sessions où il existe, sinon `index.html` (version construite).
 Fonctions Firebase : `firebase/functions/` (installées depuis Cloud Shell avec `go2` pour claudeApi, `go3` pour notifyPartner, `diag` pour le diagnostic).
 Mettre à jour `APP_NOTES` (sur une ligne) à chaque nouvelle version. Ne jamais écrire les e-mails des utilisateurs dans les fichiers publics.
+
+## À faire
+
+- Transformer l'accès claudeApi en **connecteur Claude** (serveur MCP distant avec connexion OAuth) pour piloter l'app
+  depuis n'importe quelle discussion claude.ai, sans exposer la clé. Prévu un week-end, depuis un ordinateur.
